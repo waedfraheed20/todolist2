@@ -1,41 +1,56 @@
 import React, { useState, useEffect } from "react";
 
 export default function App() {
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const raw = localStorage.getItem("todo_tasks_v1");
-      return raw ? JSON.parse(raw) : [
-        { id: 1, text: "First task", done: false },
-        { id: 2, text: "Completed task", done: true }
-      ];
-    } catch {
-      return [];
-    }
-  });
-
+  const [tasks, setTasks] = useState([]);
   const [filter, setFilter] = useState("All");
 
+  // جلب المهام من PHP
   useEffect(() => {
-    localStorage.setItem("todo_tasks_v1", JSON.stringify(tasks));
-  }, [tasks]);
+    fetch("http://localhost/myapp/tasks.php")
+      .then(res => res.json())
+      .then(data => setTasks(data));
+  }, []);
 
+  // إضافة مهمة جديدة
   const addTask = () => {
     const text = window.prompt("Enter task");
     if (text && text.trim()) {
-      setTasks((p) => [...p, { id: Date.now(), text: text.trim(), done: false }]);
+      fetch("http://localhost/myapp/tasks.php", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text.trim(), done: false })
+      })
+        .then(res => res.json())
+        .then((data) => {
+          setTasks((p) => [...p, { id: data.id, text: text.trim(), done: false }]);
+        });
     }
   };
 
+  // تبديل حالة المهمة (Done / Active)
   const toggleTask = (id) =>
-    setTasks((p) => p.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+    setTasks((p) => p.map(t => t.id === id ? { ...t, done: !t.done } : t));
 
-  const deleteTask = (id) => setTasks((p) => p.filter((t) => t.id !== id));
-
-  const clearTasks = () => {
-    if (tasks.length === 0) return;
-    if (window.confirm("Clear all tasks?")) setTasks([]);
+  // حذف مهمة واحدة
+  const deleteTask = (id) => {
+    fetch(`http://localhost/myapp/tasks.php?id=${id}`, { method: "DELETE" })
+      .then(res => res.json())
+      .then(() => setTasks((p) => p.filter(t => t.id !== id)));
   };
 
+  // حذف كل المهام
+  const clearTasks = () => {
+    if (tasks.length === 0) return;
+    if (!window.confirm("Clear all tasks?")) return;
+
+    Promise.all(
+      tasks.map(task =>
+        fetch(`http://localhost/myapp/tasks.php?id=${task.id}`, { method: "DELETE" })
+      )
+    ).then(() => setTasks([]));
+  };
+
+  // فلترة المهام حسب الحالة
   const filteredTasks = tasks.filter((t) => {
     if (filter === "Active") return !t.done;
     if (filter === "Done") return t.done;
@@ -49,18 +64,10 @@ export default function App() {
 
       {/* الفلاتر مع عداد لكل فلتر */}
       <div className="filters">
-        {["All", "Active", "Done"].map((f) => {
-          let count = 0;
-          if (f === "All") count = tasks.length;
-          if (f === "Active") count = tasks.filter(t => !t.done).length;
-          if (f === "Done") count = tasks.filter(t => t.done).length;
-
+        {["All", "Active", "Done"].map(f => {
+          const count = f === "All" ? tasks.length : f === "Active" ? tasks.filter(t=>!t.done).length : tasks.filter(t=>t.done).length;
           return (
-            <button
-              key={f}
-              className={`pill ${filter === f ? "active" : ""}`}
-              onClick={() => setFilter(f)}
-            >
+            <button key={f} className={`pill ${filter===f?"active":""}`} onClick={()=>setFilter(f)}>
               {f} ({count})
             </button>
           );
@@ -69,28 +76,21 @@ export default function App() {
 
       {/* قائمة المهام */}
       <div className="list">
-        {filteredTasks.map((task, index) => (
-          <div key={task.id} className={`item ${task.done ? "done" : ""}`}>
+        {filteredTasks.map((task,index)=>(
+          <div key={task.id} className={`item ${task.done ? "done":""}`}>
             <label className="radio">
-              <input type="checkbox" checked={task.done} onChange={() => toggleTask(task.id)} />
+              <input type="checkbox" checked={task.done} onChange={()=>toggleTask(task.id)} />
               <div className="dot"></div>
             </label>
-
-            {/* الرقم التسلسلي */}
-            <span className="count">{index + 1}.</span>
-
-            {/* نص المهمة */}
+            <span className="count">{index+1}.</span>
             <div className="text">{task.text}</div>
-
-            <button className="delete" onClick={() => deleteTask(task.id)}>
-              &times;
-            </button>
+            <button className="delete" onClick={()=>deleteTask(task.id)}>&times;</button>
           </div>
         ))}
       </div>
 
       {/* رسالة إذا القائمة فاضية */}
-      {filteredTasks.length === 0 && <div className="empty">No tasks yet</div>}
+      {filteredTasks.length===0 && <div className="empty">No tasks yet</div>}
 
       {/* زر تفريغ كل المهام */}
       <button className="trash" onClick={clearTasks}>&#128465;</button>
